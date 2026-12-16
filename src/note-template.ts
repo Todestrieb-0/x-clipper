@@ -244,24 +244,47 @@ function frontmatterValues(template: Properties, values: Values): Properties {
 	return result;
 }
 
+// Later posts of a thread: a divider, a numbered link to the post, its media and its text.
+function renderReplies(data: NoteData, settings: XClipperSettings, size?: MediaSizeOptions): string {
+	const replies = data.replies || [];
+	return replies.map(({ post, media }, index) => [
+		"---", `**${link(`${index + 2}/${replies.length + 1}`, post.url)}**`,
+		...media.map((item) => renderMedia(item, settings, size)), escapeMarkdown(post.text),
+	].filter(Boolean).join("\n\n")).join("\n\n");
+}
+function templateTokens(tokens: Token[]): Token[] {
+	return tokens.flatMap((token) => token.kind === "if" ? [token, ...templateTokens(token.children)] : [token]);
+}
+
 export function renderNote(data: NoteData, settings: XClipperSettings, compiled = compileTemplates(settings)): string {
 	const { post } = data;
+	const replies = data.replies || [];
+	const posts = [post, ...replies.map((item) => item.post)];
+	const allSources = posts.flatMap((item) => item.media);
+	const allMedia = [...data.media, ...replies.flatMap((item) => item.media)];
 	const tags = normalizeTags([...data.manualTags, ...data.autoTags]);
 	const saved = data.savedAt.toLocaleString("ja-JP", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 	const values: Values = new Map<string, Value>([
-		["title", `Post by ${post.authorName.replace(/[\r\n]+/g, " ")}`], ["post_id", post.id], ["post_url", post.url],
-		["author_name", post.authorName], ["author_screen_name", post.authorScreenName], ["author_url", post.authorUrl], ["post_text", post.text],
+		["title", `${replies.length ? "Thread" : "Post"} by ${post.authorName.replace(/[\r\n]+/g, " ")}`], ["post_id", post.id], ["post_url", post.url],
+		["author_name", post.authorName], ["author_screen_name", post.authorScreenName], ["author_url", post.authorUrl], ["post_text", posts.map((item) => item.text).filter(Boolean).join("\n\n")],
 		["tags", tags], ["manual_tags", normalizeTags(data.manualTags)], ["auto_tags", normalizeTags(data.autoTags)],
 		["date_saved", data.savedAt.toISOString()], ["saved_display", saved],
-		["downloaded_media_count", data.media.filter((item) => item.status === "downloaded").length],
+		["downloaded_media_count", allMedia.filter((item) => item.status === "downloaded").length],
 	]);
 	for (const kind of ["image", "video"] as const) {
-		values.set(`${kind}_urls`, post.media.filter((item) => item.kind === kind).map((item) => item.sourceUrl));
-		values.set(`${kind}_paths`, data.media.filter((item) => item.kind === kind && item.status === "downloaded" && item.localPath).map((item) => item.localPath as string));
-		values.set(`${kind}_count`, post.media.filter((item) => item.kind === kind).length);
+		values.set(`${kind}_urls`, allSources.filter((item) => item.kind === kind).map((item) => item.sourceUrl));
+		values.set(`${kind}_paths`, allMedia.filter((item) => item.kind === kind && item.status === "downloaded" && item.localPath).map((item) => item.localPath as string));
+		values.set(`${kind}_count`, allSources.filter((item) => item.kind === kind).length);
 	}
 	const frontmatter = frontmatterValues(compiled.frontmatter, values);
+	if (replies.length) frontmatter.thread_post_ids = posts.map((item) => item.id);
+	if (data.threadIncomplete) frontmatter.thread_incomplete = true;
 	const body: Values = new Map([...values].map(([key, value]) => [key, typeof value === "string" ? escapeMarkdown(value) : value]));
+	// [post_text] continues with the rest of the thread, so every template can show it.
+	const tokens = templateTokens(compiled.body);
+	const sizedMedia = tokens.find((token) => token.kind === "variable" && token.name === "media" && token.mediaSize);
+	const repliesBody = renderReplies(data, settings, sizedMedia?.kind === "variable" ? sizedMedia.mediaSize : undefined);
+	body.set("post_text", [escapeMarkdown(post.text), repliesBody].filter(Boolean).join("\n\n"));
 	body.set("tags_inline", tags.map((tag) => `#${tag}`).join(" "));
 	body.set("media", data.media.map((item) => renderMedia(item, settings)).filter(Boolean).join("\n\n"));
 	for (const kind of ["image", "video"] as const) {
@@ -286,7 +309,8 @@ export function renderNote(data: NoteData, settings: XClipperSettings, compiled 
 		if (Array.isArray(value)) throw new Error(`Use a display variable instead of the list [${token.name}] in Markdown.`);
 		return value === null || value === undefined ? "" : String(value);
 	}).join("");
-	const content = render(compiled.body).replace(/^\n+|\n+$/g, "");
+	const hasText = tokens.some((token) => token.kind === "variable" && token.name === "post_text");
+	const content = [render(compiled.body), hasText ? "" : repliesBody].filter(Boolean).join("\n\n").replace(/^\n+|\n+$/g, "");
 	return `${rows.length ? `---\n${stringifyYaml(frontmatter).trimEnd()}\n---\n\n` : ""}${content}\n`;
 }
 

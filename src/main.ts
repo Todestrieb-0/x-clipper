@@ -4,11 +4,11 @@ import { X_ICON_ID, X_ICON_SVG, normalizeSettings, normalizeFolder, normalizeTag
 import type { XClipperSettings } from "./constants";
 import { XClipperSettingTab } from "./settings-tab";
 import { ClipPostModal } from "./modal";
-import { parsePostUrl, fetchPostData } from "./post-source";
+import { parsePostUrl, fetchPostData, fetchThreadData } from "./post-source";
 import { downloadMedia } from "./media";
 import { compileTemplates, renderNote, previewData } from "./note-template";
 import { errorMessage } from "./types";
-import type { PostData } from "./types";
+import type { PostData, ThreadData, ThreadReply } from "./types";
 import { TEMPLATE_EDITOR_VIEW, TemplateEditorModal, TemplateEditorView } from "./template-editor";
 import { registerMediaSizing } from "./media-size";
 
@@ -90,7 +90,7 @@ export default class XClipperPlugin extends Plugin {
 	}
 
 	openClipPostModal(): void {
-		new ClipPostModal(this.app, (url, open, tags) => this.clipPost(url, open, tags), this.settings.openAfterSave, this.getTopRecentTags(), this.settings.lastManualTags).open();
+		new ClipPostModal(this.app, (url, open, tags, wholeThread) => this.clipPost(url, open, tags, wholeThread), this.settings.openAfterSave, this.getTopRecentTags(), this.settings.lastManualTags).open();
 	}
 
 	async ensureFolderExists(path: string, created: TFolder[]): Promise<void> {
@@ -131,20 +131,23 @@ export default class XClipperPlugin extends Plugin {
 		return `${clean(post.authorName, 60) || "Unknown"} - ${clean(post.text, 20) || "post"} (${post.id}).md`;
 	}
 
-	private async findExisting(post: PostData): Promise<TFile | undefined> {
+	// A whole thread only matches notes that hold a thread: a note with just one of its posts does not count.
+	private async findExisting(post: PostData, threadOnly = false): Promise<TFile | undefined> {
 		const legacyClean = (value: string): string => value.replace(/[\r\n]+/g, " ").replace(/\p{Extended_Pictographic}[\uFE00-\uFE0F\u20E3]?(?:\u200D\p{Extended_Pictographic}[\uFE00-\uFE0F\u20E3]?)*/gu, "");
 		const legacySafe = (value: string): string => value.replace(/[^a-zA-Z0-9\u3000-\u303F\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF ]/g, "").replace(/\s+/g, " ").trim();
 		const legacyName = `${legacySafe(legacyClean(post.authorName)) || "unknown"} - ${legacySafe(legacyClean(post.text).substring(0, 30)).substring(0, 20) || "post"}....md`;
 		const idSuffix = new RegExp(`\\(${post.id}\\)(?: \\d+)?\\.md$`);
 		// Look in the whole vault, so posts moved to other folders still count as saved.
 		for (const file of this.app.vault.getMarkdownFiles()) {
-			const metadata: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
-			let url = record(metadata).post_url;
+			let metadata = record(this.app.metadataCache.getFileCache(file)?.frontmatter);
+			let url = metadata.post_url;
 			if (typeof url !== "string" && (idSuffix.test(file.name) || file.name === legacyName)) {
 				const content = await this.app.vault.cachedRead(file);
 				const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-				if (match) { try { url = record(parseYaml(match[1]) as unknown).post_url; } catch { /* Preserve malformed legacy notes. */ } }
+				if (match) { try { metadata = record(parseYaml(match[1]) as unknown); url = metadata.post_url; } catch { /* Preserve malformed legacy notes. */ } }
 			}
+			if (Array.isArray(metadata.thread_post_ids) && metadata.thread_post_ids.some((id) => String(id) === post.id)) return file;
+			if (threadOnly) continue;
 			if (typeof url === "string") {
 				if (parsePostUrl(url)?.statusId === post.id) return file;
 			} else if (idSuffix.test(file.name)) return file;
@@ -175,14 +178,15 @@ export default class XClipperPlugin extends Plugin {
 		}
 	}
 
-	async clipPost(url: string, shouldOpen: boolean, tags: string): Promise<void> {
+	async clipPost(url: string, shouldOpen: boolean, tags: string, wholeThread = false): Promise<void> {
 		const reference = parsePostUrl(url);
 		if (!reference) throw new Error("Enter a valid X/Twitter post URL.");
 		const manualTags = parseManualTags(tags);
 		if (this.inProgress.has(reference.statusId)) throw new Error("This post is already being saved.");
 		this.inProgress.add(reference.statusId);
+		const locked = [reference.statusId];
 		const folders: TFolder[] = [];
-		let createdFiles: TFile[] = [];
+		const createdFiles: TFile[] = [];
 		let committed = false;
 		try {
 			let settings: XClipperSettings = { ...this.settings, postsFolder: normalizeFolder(this.settings.postsFolder) };
@@ -195,31 +199,44 @@ export default class XClipperPlugin extends Plugin {
 				settings = { ...settings, templateMode: "default" };
 				compiled = compileTemplates(settings);
 			}
-			new Notice("Fetching post data...");
-			const post = await fetchPostData(reference, (apiUrl) => requestUrl({ url: apiUrl, method: "GET", throw: false }));
-			const existing = await this.findExisting(post);
+			new Notice(wholeThread ? "Fetching the thread..." : "Fetching post data...");
+			const request = (apiUrl: string) => requestUrl({ url: apiUrl, method: "GET", throw: false });
+			const thread: ThreadData = wholeThread ? await fetchThreadData(reference, request) : { posts: [await fetchPostData(reference, request)] };
+			const [post, ...laterPosts] = thread.posts;
+			if (post.id !== reference.statusId) {
+				if (this.inProgress.has(post.id)) throw new Error("This thread is already being saved.");
+				this.inProgress.add(post.id);
+				locked.push(post.id);
+			}
+			const existing = await this.findExisting(post, laterPosts.length > 0);
 			if (existing) {
-				new Notice("This post is already saved. The existing note was kept unchanged.");
+				new Notice(`This ${laterPosts.length ? "thread" : "post"} is already saved. The existing note was kept unchanged.`);
 				await this.afterSave(existing, settings, shouldOpen);
 				return;
 			}
 			await this.ensureFolderExists(settings.postsFolder, folders);
-			const batch = await downloadMedia(post, settings, this.app.vault, (path) => this.ensureFolderExists(path, folders));
-			createdFiles = batch.createdFiles;
-			const autoTags = extractTags(post.text);
-			const content = renderNote({ post, media: batch.items, manualTags, autoTags, savedAt: new Date() }, settings, compiled);
+			const saved: ThreadReply[] = [];
+			for (const item of thread.posts) {
+				const batch = await downloadMedia(item, settings, this.app.vault, (path) => this.ensureFolderExists(path, folders));
+				createdFiles.push(...batch.createdFiles);
+				saved.push({ post: item, media: batch.items });
+			}
+			const media = saved.flatMap((item) => item.media);
+			const autoTags = normalizeTags(thread.posts.flatMap((item) => extractTags(item.text)));
+			const content = renderNote({ post, media: saved[0].media, replies: saved.slice(1), threadIncomplete: !!thread.incomplete, manualTags, autoTags, savedAt: new Date() }, settings, compiled);
 			const file = await this.savePostAsNote(post, settings.postsFolder, content);
 			committed = true;
-			const count = (status: "downloaded" | "skipped" | "failed"): number => batch.items.filter((item) => item.status === status).length;
-			new Notice(`Post saved. Media: ${count("downloaded")} downloaded, ${count("skipped")} skipped, ${count("failed")} failed.`);
-			const errors = batch.items.filter((item) => item.status === "failed").map((item) => `${item.kind} ${item.index}: ${item.error}`);
+			const count = (status: "downloaded" | "skipped" | "failed"): number => media.filter((item) => item.status === status).length;
+			new Notice(`${laterPosts.length ? `Thread saved (${thread.posts.length} posts)` : "Post saved"}. Media: ${count("downloaded")} downloaded, ${count("skipped")} skipped, ${count("failed")} failed.`);
+			if (thread.incomplete) new Notice(`The thread may be incomplete: ${thread.incomplete}.`, 10000);
+			const errors = media.filter((item) => item.status === "failed").map((item) => `${item.kind} ${item.index}: ${item.error}`);
 			if (errors.length) new Notice(`Some media could not be saved. ${errors.join("; ")}`);
 			try { await this.recordTagHistory(manualTags, autoTags); }
 			catch { new Notice("Note saved, but tag history could not be saved."); }
 			await this.afterSave(file, settings, shouldOpen);
 		} finally {
 			await this.cleanup(committed ? [] : createdFiles, folders);
-			this.inProgress.delete(reference.statusId);
+			for (const id of locked) this.inProgress.delete(id);
 		}
 	}
 }

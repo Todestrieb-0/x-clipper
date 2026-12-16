@@ -12,6 +12,12 @@ The plugin fetches public post data using FxTwitter, with vxTwitter as a fallbac
 
 New filenames include the post ID. Saving the same post again keeps the existing note, including your edits, and does not download its media again. Old notes are also recognized when their post_url metadata identifies the post. Existing notes and attachments are never bulk-renamed or migrated.
 
+### Threads
+
+Turn on **Save whole thread** in the dialog to save all consecutive posts by the author in one note. Any link of the thread works. The note is named after the first post; each later post follows with its own link, media and text inside `[post_text]`. The `thread_post_ids` property lists every post ID, so saving any of them again finds the existing note. A saved thread is not updated when the author adds posts.
+
+Threads are retrieved from FxTwitter. If it is unavailable for an account, vxTwitter can only find the posts before the given link, so use the link of the last post. When something may be missing, a notice is shown and the note gets `thread_incomplete: true`.
+
 ## Installation
 
 Requires Obsidian **1.7.2 or later**. On Obsidian 1.13.0+, plugin settings appear in settings search. Earlier supported versions use the same settings through the legacy settings page.

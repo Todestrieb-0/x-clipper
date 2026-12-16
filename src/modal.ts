@@ -4,12 +4,13 @@ import { parsePostUrl } from "./post-source";
 import { errorMessage } from "./types";
 
 export class ClipPostModal extends Modal {
-	constructor(app: App, onSubmit: (url: string, shouldOpen: boolean, tags: string) => Promise<void>, openAfterSave = false, suggestedTags: string[] = [], lastUsedTags: string[] = []) {
+	constructor(app: App, onSubmit: (url: string, shouldOpen: boolean, tags: string, wholeThread: boolean) => Promise<void>, openAfterSave = false, suggestedTags: string[] = [], lastUsedTags: string[] = []) {
 		super(app);
 		this.setTitle("Clip post");
 		let url = "";
 		let tags = normalizeTags(lastUsedTags).map((tag) => `#${tag}`).join(" ");
 		let shouldOpen = openAfterSave;
+		let wholeThread = false;
 		let busy = false;
 		const buttons = new Map<string, HTMLButtonElement>();
 		const syncButtons = (): void => {
@@ -61,6 +62,7 @@ export class ClipPostModal extends Modal {
 			tagInput.setValue("");
 			syncButtons();
 		});
+		new Setting(this.contentEl).setName("Save whole thread").setDesc("Save all posts of the author's thread in one note").addToggle((toggle) => toggle.setValue(wholeThread).onChange((value) => { wholeThread = value; }));
 		new Setting(this.contentEl).setName("Open after saving").addToggle((toggle) => toggle.setValue(shouldOpen).onChange((value) => { shouldOpen = value; }));
 		new Setting(this.contentEl)
 			.addButton((button) => button.setButtonText("Close").setTooltip("Closing the dialog does not cancel an active save.").onClick(() => this.close()))
@@ -76,7 +78,7 @@ export class ClipPostModal extends Modal {
 				paste.setDisabled(true);
 				clear.setDisabled(true);
 				syncButtons();
-				await onSubmit(url, shouldOpen, tags);
+				await onSubmit(url, shouldOpen, tags, wholeThread);
 				this.close();
 			} catch (error) { new Notice(`Could not save post: ${errorMessage(error)}`); }
 			finally {
