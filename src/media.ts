@@ -9,6 +9,12 @@ export function mediaUrl(value: string): string {
 	if (url.protocol !== "https:" || url.username || url.password || url.port || !(url.hostname === "twimg.com" || url.hostname.endsWith(".twimg.com"))) throw new Error("Media URL must use HTTPS on a trusted twimg.com host");
 	return url.href;
 }
+// Without name=orig, X serves photos at its medium size (1200px at most).
+function originalImageUrl(value: string): string {
+	const url = new URL(value);
+	if (url.hostname === "pbs.twimg.com" && url.pathname.startsWith("/media/")) url.searchParams.set("name", "orig");
+	return url.href;
+}
 function extension(item: SourceMedia, contentType: string, url: string): string {
 	const mime = contentType.split(";")[0].trim().toLowerCase();
 	const formats: Record<string, string> = item.kind === "image"
@@ -31,7 +37,8 @@ export async function downloadMedia(post: PostData, settings: XClipperSettings, 
 	for (const item of post.media) {
 		if (!(item.kind === "image" ? settings.downloadImages : settings.downloadVideos)) { items.push({ ...item, status: "skipped" }); continue; }
 		try {
-			const url = mediaUrl(item.sourceUrl);
+			const trustedUrl = mediaUrl(item.sourceUrl);
+			const url = item.kind === "image" ? originalImageUrl(trustedUrl) : trustedUrl;
 			const response = await request(url);
 			if (response.status >= 400) throw new Error(`Media server returned ${response.status}`);
 			const type = Object.entries(response.headers).find(([name]) => name.toLowerCase() === "content-type")?.[1] || "";

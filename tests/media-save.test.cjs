@@ -180,3 +180,20 @@ test('cleanup skips replacement objects, referenced files and non-empty folders'
 	assert.equal(h.files.get(original.path), replacement); assert.equal(h.files.get(referenced.path), referenced);
 	assert(h.files.has('a/b')); assert(!h.operations.some(operation => operation[0] === 'trash'));
 });
+
+test('images are requested at original size; other media URLs are unchanged', async () => {
+	const h = harness(), plugin = new h.Plugin(), calls = [];
+	const media = [
+		{ kind: 'image', sourceUrl: 'https://pbs.twimg.com/media/a.jpg', index: 1 },
+		{ kind: 'image', sourceUrl: 'https://pbs.twimg.com/media/b?format=png&name=small', index: 2 },
+		{ kind: 'image', sourceUrl: 'https://pbs.twimg.com/card_img/c.jpg', index: 3 },
+		{ kind: 'video', sourceUrl: 'https://video.twimg.com/d.mp4?tag=12', index: 4 },
+	];
+	await h.downloadMedia(post({ media }), h.normalizeSettings(), h.vault, path => plugin.ensureFolderExists(path, []), async url => { calls.push(url); return response(url.includes('.mp4') ? 'video/mp4' : 'image/jpeg'); });
+	assert.deepEqual(calls, [
+		'https://pbs.twimg.com/media/a.jpg?name=orig',
+		'https://pbs.twimg.com/media/b?format=png&name=orig',
+		'https://pbs.twimg.com/card_img/c.jpg',
+		'https://video.twimg.com/d.mp4?tag=12',
+	]);
+});
