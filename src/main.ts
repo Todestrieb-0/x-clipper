@@ -131,13 +131,13 @@ export default class XClipperPlugin extends Plugin {
 		return `${clean(post.authorName, 60) || "Unknown"} - ${clean(post.text, 20) || "post"} (${post.id}).md`;
 	}
 
-	private async findExisting(post: PostData, folder: string): Promise<TFile | undefined> {
+	private async findExisting(post: PostData): Promise<TFile | undefined> {
 		const legacyClean = (value: string): string => value.replace(/[\r\n]+/g, " ").replace(/\p{Extended_Pictographic}[\uFE00-\uFE0F\u20E3]?(?:\u200D\p{Extended_Pictographic}[\uFE00-\uFE0F\u20E3]?)*/gu, "");
 		const legacySafe = (value: string): string => value.replace(/[^a-zA-Z0-9\u3000-\u303F\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF ]/g, "").replace(/\s+/g, " ").trim();
 		const legacyName = `${legacySafe(legacyClean(post.authorName)) || "unknown"} - ${legacySafe(legacyClean(post.text).substring(0, 30)).substring(0, 20) || "post"}....md`;
 		const idSuffix = new RegExp(`\\(${post.id}\\)(?: \\d+)?\\.md$`);
+		// Look in the whole vault, so posts moved to other folders still count as saved.
 		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (file.parent?.path !== (folder || "/")) continue;
 			const metadata: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
 			let url = record(metadata).post_url;
 			if (typeof url !== "string" && (idSuffix.test(file.name) || file.name === legacyName)) {
@@ -197,7 +197,7 @@ export default class XClipperPlugin extends Plugin {
 			}
 			new Notice("Fetching post data...");
 			const post = await fetchPostData(reference, (apiUrl) => requestUrl({ url: apiUrl, method: "GET", throw: false }));
-			const existing = await this.findExisting(post, settings.postsFolder);
+			const existing = await this.findExisting(post);
 			if (existing) {
 				new Notice("This post is already saved. The existing note was kept unchanged.");
 				await this.afterSave(existing, settings, shouldOpen);

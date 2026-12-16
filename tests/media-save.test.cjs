@@ -197,3 +197,13 @@ test('images are requested at original size; other media URLs are unchanged', as
 		'https://video.twimg.com/d.mp4?tag=12',
 	]);
 });
+
+test('notes moved out of the posts folder still count as saved', async () => {
+	const h = harness(), plugin = new h.Plugin();
+	await plugin.ensureFolderExists('Archive/Sub', []);
+	const moved = await h.vault.create('Archive/Sub/Moved.md', '---\npost_url: "https://x.com/alice/status/123456789"\n---\nMy content');
+	api(h, post({ media: sourceMedia }));
+	await plugin.clipPost(post().url, false, '');
+	assert.equal(notes(h).length, 1); assert(moved.content.endsWith('My content')); assert(!h.operations.some(op => op[0] === 'binary'));
+	assert(h.notices.some(n => n.includes('already saved')));
+});
