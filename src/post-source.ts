@@ -11,6 +11,11 @@ export function parsePostUrl(input: string): PostReference | null {
 		return match ? { screenName: match[1] === "i" ? "" : match[1] || "", statusId: match[2] } : null;
 	} catch { return null; }
 }
+// What the user types: a post URL, or just the post ID. The API returns the author.
+export function parsePostInput(input: string): PostReference | null {
+	const id = input.trim();
+	return /^\d{1,20}$/.test(id) ? { screenName: "", statusId: id } : parsePostUrl(input);
+}
 function list(value: unknown): unknown[] {
 	if (value === undefined || value === null) return [];
 	if (!Array.isArray(value)) throw new Error("Invalid media list in API response");

@@ -1,6 +1,6 @@
 import { App, Modal, Setting, TextComponent, ButtonComponent, Notice } from "obsidian";
 import { normalizeTags, parseManualTags } from "./constants";
-import { parsePostUrl } from "./post-source";
+import { parsePostInput } from "./post-source";
 import { errorMessage } from "./types";
 
 export class ClipPostModal extends Modal {
@@ -22,9 +22,9 @@ export class ClipPostModal extends Modal {
 				button.disabled = busy;
 			}
 		};
-		new Setting(this.contentEl).setName("Post URL").setDesc("Enter the URL of the post you want to save");
+		new Setting(this.contentEl).setName("Post URL or ID").setDesc("Enter the URL or the ID of the post you want to save");
 		const controls = this.contentEl.createDiv({ cls: "x-post-saver-controls-row" });
-		const urlInput = new TextComponent(controls).setPlaceholder("https://x.com/username/status/...").onChange((value) => { url = value; });
+		const urlInput = new TextComponent(controls).setPlaceholder("https://x.com/username/status/... or post ID").onChange((value) => { url = value; });
 		urlInput.inputEl.classList.add("x-post-saver-text");
 		const paste = new ButtonComponent(controls).setIcon("paste").setTooltip("Paste from clipboard").onClick(async () => {
 			try {
@@ -69,7 +69,7 @@ export class ClipPostModal extends Modal {
 			.addButton((button) => button.setButtonText("Clip post").setCta().onClick(async () => {
 			if (busy) return;
 			try {
-				if (!parsePostUrl(url)) throw new Error("Enter a valid X/Twitter post URL.");
+				if (!parsePostInput(url)) throw new Error("Enter a valid X/Twitter post URL or post ID.");
 				parseManualTags(tags);
 				busy = true;
 				button.setDisabled(true).setButtonText("Saving...");

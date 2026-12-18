@@ -4,7 +4,7 @@ import { X_ICON_ID, X_ICON_SVG, normalizeSettings, normalizeFolder, normalizeTag
 import type { XClipperSettings } from "./constants";
 import { XClipperSettingTab } from "./settings-tab";
 import { ClipPostModal } from "./modal";
-import { parsePostUrl, fetchPostData, fetchThreadData } from "./post-source";
+import { parsePostUrl, parsePostInput, fetchPostData, fetchThreadData } from "./post-source";
 import { downloadMedia } from "./media";
 import { compileTemplates, renderNote, previewData } from "./note-template";
 import { errorMessage } from "./types";
@@ -179,8 +179,8 @@ export default class XClipperPlugin extends Plugin {
 	}
 
 	async clipPost(url: string, shouldOpen: boolean, tags: string, wholeThread = false): Promise<void> {
-		const reference = parsePostUrl(url);
-		if (!reference) throw new Error("Enter a valid X/Twitter post URL.");
+		const reference = parsePostInput(url);
+		if (!reference) throw new Error("Enter a valid X/Twitter post URL or post ID.");
 		const manualTags = parseManualTags(tags);
 		if (this.inProgress.has(reference.statusId)) throw new Error("This post is already being saved.");
 		this.inProgress.add(reference.statusId);

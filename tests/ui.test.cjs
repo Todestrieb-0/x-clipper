@@ -137,3 +137,10 @@ test('desktop editor opens a popout, reuses the existing leaf and mobile falls b
 	await plugin.openTemplateEditor(); assert(h.widgets.some(w => w.setting === 'Markdown body'));
 	h.app.workspace.detachLeavesOfType = () => {}; plugin.onunload();
 });
+
+test('the dialog accepts a bare post ID', async () => {
+	const h = harness(), calls = []; new h.ClipPostModal(h.app, async url => { calls.push(url); });
+	await h.widgets.find(w => w.kind === 'text' && !w.setting).input('2128930649369116806');
+	await h.widgets.find(w => w.label === 'Clip post').click();
+	assert.deepEqual(calls, ['2128930649369116806']); assert(!h.notices.some(n => n.includes('Could not save')));
+});

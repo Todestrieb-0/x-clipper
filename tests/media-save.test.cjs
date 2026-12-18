@@ -207,3 +207,13 @@ test('notes moved out of the posts folder still count as saved', async () => {
 	assert.equal(notes(h).length, 1); assert(moved.content.endsWith('My content')); assert(!h.operations.some(op => op[0] === 'binary'));
 	assert(h.notices.some(n => n.includes('already saved')));
 });
+
+test('saving by bare ID stores the author returned by the API', async () => {
+	const h = harness(), plugin = new h.Plugin(), calls = []; plugin.settings.copyPathToClipboard = false;
+	h.setRequest(async ({ url }) => { calls.push(url); return { status: 200, json: { tweet: { id: '123456789', text: 'Hello', author: { name: 'Alice', screen_name: 'alice' }, media: {} } } }; });
+	await plugin.clipPost(' 123456789 ', false, '');
+	assert.deepEqual(calls, ['https://api.fxtwitter.com/i/status/123456789']);
+	const note = notes(h)[0], meta = h.frontmatter(note.content);
+	assert.equal(note.name, 'Alice - Hello (123456789).md'); assert.equal(meta.post_url, 'https://x.com/alice/status/123456789'); assert.equal(meta.author_url, 'https://x.com/alice');
+	await plugin.clipPost('123456789', false, ''); assert.equal(notes(h).length, 1); assert(h.notices.some(n => n.includes('already saved')));
+});

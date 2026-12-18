@@ -134,3 +134,11 @@ test('legacy custom templates remain supported and untouched by settings migrati
 	assert(h.renderNote(note(), settings).includes('Alice\nA post about'));
 	assert(h.DEFAULT_NOTE_TEMPLATE.startsWith('# [title]')); assert(h.DEFAULT_FRONTMATTER_TEMPLATE.includes('"[tags]"'));
 });
+
+test('a bare post ID is accepted as input, but never read from saved note URLs', () => {
+	const h = harness();
+	for (const id of ['2128930649369116806', ' 20 ', '2128930649369116806\n']) assert.deepEqual(JSON.parse(JSON.stringify(h.parsePostInput(id))), { screenName: '', statusId: id.trim() });
+	assert.equal(h.parsePostInput('https://x.com/a/status/123').statusId, '123');
+	for (const value of ['', 'abc', '12a', '-123', '1.5', '123456789012345678901', '#123', 'status/123']) assert.equal(h.parsePostInput(value), null);
+	assert.equal(h.parsePostUrl('2128930649369116806'), null);
+});
